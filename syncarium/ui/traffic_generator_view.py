@@ -1,5 +1,5 @@
 import streamlit as st
-import os
+import yaml
 
 from typing import Dict, Any
 import path_config.global_paths as global_paths
@@ -40,14 +40,14 @@ def display_all_ports(port_attrs: Dict[str, Any]) -> None:
 
 
 def _stat_row(stat: Dict[str, Any]) -> Dict[str, Any]:
-    """Filas comunes de estadísticas (paquetes, bytes, velocidades y utilidades)."""
+    pass
     return {
         "Packets TX": stat.get("opackets", 0),
         "Packets RX": stat.get("ipackets", 0),
         "Bytes TX": f"{stat.get('obytes', 0)/1e6:.2f} MB",
         "Bytes RX": f"{stat.get('ibytes', 0)/1e6:.2f} MB",
-        "TX Speed": f"{stat.get('tx_bps', 0)/1e6:.2f} Mbps",
-        "RX Speed": f"{stat.get('rx_bps', 0)/1e6:.2f} Mbps",
+        "TX Speed": f"{stat.get('tx_bps_L1', 0)/1e6:.2f} Mbps",
+        "RX Speed": f"{stat.get('rx_bps_L1', 0)/1e6:.2f} Mbps",
         "TX Util": f"{stat.get('tx_util', 0):.1f}%",
         "RX Util": f"{stat.get('rx_util', 0):.1f}%",
     }
@@ -90,12 +90,9 @@ def display_all_stats(stats: Dict[str, Any]) -> None:
         st.caption("No port statistics available.")
 
 
-def list_stl_profiles(load_dir: str) -> list:
+def list_traffic_profiles() -> list:
     try:
-        if os.path.exists(load_dir):
-            return [f for f in os.listdir(load_dir) if f.endswith('.py')]
-        else:
-            return []
+        return sorted(f.name for f in global_paths.TRAFFIC_PROFILE_DIR.glob("*.yaml"))
     except Exception:
         return []
 
@@ -103,86 +100,59 @@ def list_stl_profiles(load_dir: str) -> list:
 def render_stl_controls(objs: Dict[str, Any]) -> None:
     tg: TrafficGenerator = objs["traffic_generator"]
 
-    st.markdown("## 📜 STL Profile Management")
+    st.subheader("STL Profile Execution")
 
-    stl_profiles = list_stl_profiles(str(tg.load_dir))
-    if not stl_profiles:
-        st.warning("No STL profiles found in the load directory.")
+    stl_status = tg.get_stl_status()
+    if stl_status["PID"]:
+        st.table([stl_status])
+        if stl_status["Status"] == "Running":
+            st.success(f"STL program is currently running. Process state: {tg.stl_state}")
+            if st.button("⏹️ Stop STL Program", use_container_width=True):
+                handle_process_action(
+                    tg.stop_stl_program,
+                    "STL program stopped successfully!",
+                    "Failed to stop STL program."
+                )
+        else:
+            st.info(f"STL program is not running. Current state: {stl_status['Status']}")
+    else:
+        st.info("No active STL program detected.")
+
+    st.markdown("---")
+
+    traffic_profiles = list_traffic_profiles()
+    if not traffic_profiles:
+        st.warning(f"No traffic profiles found in {global_paths.TRAFFIC_PROFILE_DIR}.")
         return
 
-    st.subheader("Available STL Profiles")
+    st.markdown("### Available Traffic Profiles")
     selected_profile = st.selectbox(
-        "Select an STL Profile",
-        options=stl_profiles,
-        key="selected_stl_profile"
+        "Select a Traffic Profile",
+        options=traffic_profiles,
+        key="selected_traffic_profile"
     )
 
+    profile_path = global_paths.TRAFFIC_PROFILE_DIR / selected_profile
     try:
-        with open(os.path.join(tg.load_dir, selected_profile), 'r') as f:
+        with open(profile_path, 'r') as f:
             profile_content = f.read()
 
-        st.markdown("### Profile Details")
+        st.markdown("#### Profile Details")
         st.text_area("Profile Content", value=profile_content, height=200, key="profile_content")
+
+        stl_name = (yaml.safe_load(profile_content) or {}).get("stl_profile")
+        if stl_name:
+            st.markdown(f"**STL Script:** `{stl_name}` (from `{global_paths.STL_PROFILE_DIR / stl_name}`)")
     except Exception as e:
         st.error(f"Error reading profile: {str(e)}")
 
-    st.markdown("---")
-    st.subheader("STL Program Execution")
-
-    col1, col2, col3 = st.columns(3)
-
-    with col1:
-        duration = st.number_input(
-            "Duration (seconds)",
-            min_value=1,
-            value=10,
-            key="stl_duration"
+    if st.button("▶️ Start STL Program", use_container_width=True):
+        handle_process_action(
+            tg.start_stl_program,
+            "STL program started successfully!",
+            "Failed to start STL program.",
+            file_cfg=profile_path
         )
-
-    with col2:
-        output_file = st.text_input(
-            "Output File",
-            value=f"stl_output_{selected_profile.replace('.py', '')}.txt",
-            key="stl_output"
-        )
-
-    with col3:
-        st.markdown("### Execute STL Program")
-        if st.button("▶️ Start STL Program", use_container_width=True):
-            handle_process_action(
-                tg.start_stl_program,
-                "STL program started successfully!",
-                "Failed to start STL program.",
-                file_cfg=os.path.join(tg.load_dir, selected_profile),
-                stl_duration=duration,
-                stl_output=output_file
-            )
-
-    st.markdown("---")
-    st.subheader("Current STL Status")
-
-    if tg.stl_state == "Launched":
-        st.success(f"STL program is currently running. Process state: {tg.stl_state}")
-        if st.button("⏹️ Stop STL Program", use_container_width=True):
-            handle_process_action(
-                tg.stop_stl_program,
-                "STL program stopped successfully!",
-                "Failed to stop STL program."
-            )
-    else:
-        st.info(f"STL program is not running. Current state: {tg.stl_state}")
-
-    st.markdown("---")
-    st.subheader("STL Process Information")
-
-    if tg.stl_filename:
-        st.markdown(f"**Current STL Script:** `{tg.stl_filename}`")
-        st.markdown(f"**Duration:** {tg.stl_duration} seconds")
-        st.markdown(f"**Start Time:** {tg.stl_start_time}")
-        if tg.stl_args:
-            st.markdown(f"**Arguments:** {', '.join(tg.stl_args)}")
-    else:
-        st.info("No STL program currently loaded.")
 
 
 def render_traffic_generator(objs: Dict[str, Any]) -> None:
@@ -224,7 +194,7 @@ def render_traffic_generator(objs: Dict[str, Any]) -> None:
                 )
 
     with tab2:
-        st.subheader("Traffic Generator Status")
+        st.subheader("TRex Server Control")
         server_status = tg.get_server_status()
         if server_status.get("pid"):
             st.table([
@@ -276,7 +246,7 @@ def render_traffic_generator(objs: Dict[str, Any]) -> None:
             st.info("No active DPDK drivers detected.")
 
     with tab3:
-        st.subheader("📊 TRex Statistics")
+        st.subheader("TRex Statistics")
 
         col1, col2 = st.columns(2)
         with col1:
@@ -296,6 +266,8 @@ def render_traffic_generator(objs: Dict[str, Any]) -> None:
 
             if stats_data and "error" not in stats_data:
                 st.session_state["trex_stats"] = stats_data
+            elif stats_data and "error" in stats_data:
+                st.warning(stats_data["error"])
             elif "trex_stats" in st.session_state:
                 st.warning("Could not fetch statistics. Please ensure TRex server is running.")
 
@@ -306,6 +278,28 @@ def render_traffic_generator(objs: Dict[str, Any]) -> None:
                 display_all_ports(cached.get("port_attrs", {}))
 
         render_trex_stats()
+
+        st.markdown("### STL Client Connection")
+        if tg.stl_connected:
+            st.success("STL client is connected to the TRex server.")
+        else:
+            st.info("STL client is not connected. Use the button below to connect.")
+
+        conn_col1, conn_col2 = st.columns(2)
+        with conn_col1:
+            if st.button("🔌 Connect STL Client", use_container_width=True, key="connect_stl_btn"):
+                handle_process_action(
+                    tg.connect_stl_client,
+                    "STL client connected successfully!",
+                    "Failed to connect STL client. Ensure the TRex server is running."
+                )
+        with conn_col2:
+            if st.button("🔌 Disconnect STL Client", use_container_width=True, key="disconnect_stl_btn"):
+                handle_process_action(
+                    tg.disconnect_stl_client,
+                    "STL client disconnected successfully!",
+                    "Failed to disconnect STL client."
+                )
 
     with tab4:
         render_stl_controls(objs)

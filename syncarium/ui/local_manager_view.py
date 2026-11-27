@@ -75,7 +75,7 @@ def get_active_namespaces_table() -> List[Dict[str, str]]:
 
 
 def render_preset_section(profile_dir: Path, label: str, button_label: str, action) -> None:
-    """Renderiza la sección de presets (selectbox + preview + botón de acción)."""
+    pass
     st.markdown("**Presets**")
     presets = [f.name for f in Path(profile_dir).glob("*.yaml")]
     if not presets:
@@ -102,7 +102,7 @@ def render_preset_section(profile_dir: Path, label: str, button_label: str, acti
 
 
 def render_upload_section(label: str, button_label: str, key: str, action) -> None:
-    """Renderiza la sección de subida de archivo custom (uploader + preview + botón)."""
+    pass
     st.markdown("**Custom Upload**")
     uploaded_file = st.file_uploader(label, type=["yaml"], key=key)
     if not uploaded_file:
