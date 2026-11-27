@@ -18,6 +18,7 @@ class Experiment:
             self.hash_id = hashlib.md5(str(time.time()).encode()).hexdigest()[:6]
             self.fn_hashid = f"{self.fn}_{self.hash_id}"
             self.start_ts = None
+            self.end_ts = None
             self.duration = int(data.get("total_duration"))
             self.state = "Queued"
             self.exp_output_dir = global_paths.OUTPUT_DIR / Path(data.get("output_filepath"))
@@ -30,7 +31,7 @@ class Experiment:
             self.data_extractor_sources = list(data.get("data_extractor_sources", {}).keys())
             self.ptp_clients = list(data.get("ptp_clients", {}).keys())
 
-            self.stl_start = int(data.get("loadgen_stl_start", -1))
+            self.stl_start = int(data.get("stl_start", -1))
             self.stl_duration = self.duration - 60
             self.data_extractor_start = int(data.get("data_extractor_start", 0))
             self.data_extractor_duration = self.duration - self.data_extractor_start

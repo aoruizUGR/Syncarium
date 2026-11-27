@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: BSD-3-Clause
-# Copyright(c) 2010-2014 Intel Corporation
-#
 
 import argparse
 import grp
@@ -15,7 +12,6 @@ from glob import glob
 from os.path import exists, basename
 from os.path import join as path_join
 
-# The PCI base class for all devices
 network_class = {'Class': '02', 'Vendor': None, 'Device': None,
                  'SVendor': None, 'SDevice': None}
 acceleration_class = {'Class': '12', 'Vendor': None, 'Device': None,
@@ -102,15 +98,10 @@ misc_devices = [cnxk_bphy, cnxk_bphy_cgx, cnxk_inl_dev,
                 intel_ntb_skx, intel_ntb_icx,
                 virtio_blk]
 
-# global dict ethernet devices present. Dictionary indexed by PCI address.
-# Each device within this is itself a dictionary of device properties
 devices = {}
-# list of supported DPDK drivers
 dpdk_drivers = ["igb_uio", "vfio-pci", "uio_pci_generic"]
-# list of currently loaded kernel modules
 loaded_modules = None
 
-# command-line arg flags
 b_flag = None
 status_flag = False
 force_flag = False
@@ -120,7 +111,6 @@ vfio_gid = -1
 args = []
 
 
-# check if a specific kernel module is loaded
 def module_is_loaded(module):
     global loaded_modules
 
@@ -130,20 +120,15 @@ def module_is_loaded(module):
     if loaded_modules:
         return module in loaded_modules
 
-    # Get list of sysfs modules (both built-in and dynamically loaded)
     sysfs_path = '/sys/module/'
 
-    # Get the list of directories in sysfs_path
     sysfs_mods = [m for m in os.listdir(sysfs_path)
                   if os.path.isdir(os.path.join(sysfs_path, m))]
 
-    # special case for vfio_pci (module is named vfio-pci,
-    # but its .ko is named vfio_pci)
     sysfs_mods = [a if a != 'vfio_pci' else 'vfio-pci' for a in sysfs_mods]
 
     loaded_modules = sysfs_mods
 
-    # add built-in modules as loaded
     release = platform.uname().release
     filename = os.path.join("/lib/modules/", release, "modules.builtin")
     if os.path.exists(filename):
@@ -157,51 +142,44 @@ def module_is_loaded(module):
 
 
 def check_modules():
-    '''Checks that igb_uio is loaded'''
+    pass
     global dpdk_drivers
 
-    # list of supported modules
     mods = [{"Name": driver, "Found": False} for driver in dpdk_drivers]
 
-    # first check if module is loaded
     for mod in mods:
         if module_is_loaded(mod["Name"]):
             mod["Found"] = True
 
-    # check if we have at least one loaded module
     if True not in [mod["Found"] for mod in mods] and b_flag is not None:
         print("Warning: no supported DPDK kernel modules are loaded", file=sys.stderr)
 
-    # change DPDK driver list to only contain drivers that are loaded
     dpdk_drivers = [mod["Name"] for mod in mods if mod["Found"]]
 
 
 def has_driver(dev_id):
-    '''return true if a device is assigned to a driver. False otherwise'''
+    pass
     return "Driver_str" in devices[dev_id]
 
 
 def get_pci_device_details(dev_id, probe_lspci):
-    '''This function gets additional details for a PCI device'''
+    pass
     device = {}
 
     if probe_lspci:
         extra_info = subprocess.check_output(["lspci", "-vmmks", dev_id]).splitlines()
-        # parse lspci details
         for line in extra_info:
             if not line:
                 continue
             name, value = line.decode("utf8").split("\t", 1)
             name = name.strip(":") + "_str"
             device[name] = value
-    # check for a unix interface name
     device["Interface"] = ""
     for base, dirs, _ in os.walk("/sys/bus/pci/devices/%s/" % dev_id):
         if "net" in dirs:
             device["Interface"] = \
                 ",".join(os.listdir(os.path.join(base, "net")))
             break
-    # check if a port is used for ssh connection
     device["Ssh_if"] = False
     device["Active"] = ""
 
@@ -209,51 +187,38 @@ def get_pci_device_details(dev_id, probe_lspci):
 
 
 def clear_data():
-    '''This function clears any old data'''
+    pass
     global devices
     devices = {}
 
 
 def get_device_details(devices_type):
-    '''This function populates the "devices" dictionary. The keys used are
-    the pci addresses (domain:bus:slot.func). The values are themselves
-    dictionaries - one for each NIC.'''
+    pass
     global devices
     global dpdk_drivers
 
-    # first loop through and read details for all devices
-    # request machine readable format, with numeric IDs and String
     dev = {}
     dev_lines = subprocess.check_output(["lspci", "-Dvmmnnk"]).splitlines()
     for dev_line in dev_lines:
         if not dev_line:
             if device_type_match(dev, devices_type):
-                # Replace "Driver" with "Driver_str" to have consistency of
-                # of dictionary key names
                 if "Driver" in dev.keys():
                     dev["Driver_str"] = dev.pop("Driver")
                 if "Module" in dev.keys():
                     dev["Module_str"] = dev.pop("Module")
-                # use dict to make copy of dev
                 devices[dev["Slot"]] = dict(dev)
-            # Clear previous device's data
             dev = {}
         else:
             name, value = dev_line.decode("utf8").split("\t", 1)
             value_list = value.rsplit(' ', 1)
             if value_list:
-                # String stored in <name>_str
                 dev[name.rstrip(":") + '_str'] = value_list[0]
-            # Numeric IDs
             dev[name.rstrip(":")] = value_list[len(value_list) - 1] \
                 .rstrip("]").lstrip("[")
 
     if devices_type == network_devices:
-        # check what is the interface if any for an ssh connection if
-        # any to this host, so we can mark it later.
         ssh_if = []
         route = subprocess.check_output(["ip", "-o", "route"])
-        # filter out all lines for 169.254 routes
         route = "\n".join(filter(lambda ln: not ln.startswith("169.254"),
                                  route.decode().splitlines()))
         rt_info = route.split()
@@ -261,14 +226,11 @@ def get_device_details(devices_type):
             if rt_info[i] == "dev":
                 ssh_if.append(rt_info[i + 1])
 
-    # based on the basic info, get extended text details
     for d in devices.keys():
         if not device_type_match(devices[d], devices_type):
             continue
 
-        # get additional info and add it to existing data
         devices[d] = devices[d].copy()
-        # No need to probe lspci
         devices[d].update(get_pci_device_details(d, False).items())
 
         if devices_type == network_devices:
@@ -278,7 +240,6 @@ def get_device_details(devices_type):
                     devices[d]["Active"] = "*Active*"
                     break
 
-        # add igb_uio to list of supporting modules if needed
         if "Module_str" in devices[d]:
             for driver in dpdk_drivers:
                 if driver not in devices[d]["Module_str"]:
@@ -287,7 +248,6 @@ def get_device_details(devices_type):
         else:
             devices[d]["Module_str"] = ",".join(dpdk_drivers)
 
-        # make sure the driver and module strings do not have any duplicates
         if has_driver(d):
             modules = devices[d]["Module_str"].split(",")
             if devices[d]["Driver_str"] in modules:
@@ -308,48 +268,39 @@ def device_type_match(dev, devices_type):
                     for value in value_list:
                         if value.strip(' ') == dev[key]:
                             match_count = match_count + 1
-            # count must be the number of non None parameters to match
             if match_count == param_count:
                 return True
     return False
 
 
 def dev_id_from_dev_name(dev_name):
-    '''Take a device "name" - a string passed in by user to identify a NIC
-    device, and determine the device id - i.e. the domain:bus:slot.func - for
-    it, which can then be used to index into the devices array'''
+    pass
 
-    # check if it's already a suitable index
     if dev_name in devices:
         return dev_name
-    # check if it's an index just missing the domain part
     if "0000:" + dev_name in devices:
         return "0000:" + dev_name
 
-    # check if it's an interface name, e.g. eth1
     for d in devices.keys():
         if dev_name in devices[d]["Interface"].split(","):
             return devices[d]["Slot"]
-    # if nothing else matches - error
     raise ValueError("Unknown device: %s. "
                      "Please specify device in \"bus:slot.func\" format" % dev_name)
 
 
 def unbind_one(dev_id, force):
-    '''Unbind the device identified by "dev_id" from its current driver'''
+    pass
     dev = devices[dev_id]
     if not has_driver(dev_id):
         print("Notice: %s %s %s is not currently managed by any driver" %
               (dev["Slot"], dev["Device_str"], dev["Interface"]), file=sys.stderr)
         return
 
-    # prevent us disconnecting ourselves
     if dev["Ssh_if"] and not force:
         print("Warning: routing table indicates that interface %s is active. "
               "Skipping unbind" % dev_id, file=sys.stderr)
         return
 
-    # write to /sys to unbind
     filename = "/sys/bus/pci/drivers/%s/unbind" % dev["Driver_str"]
     try:
         f = open(filename, "a")
@@ -361,18 +312,15 @@ def unbind_one(dev_id, force):
 
 
 def bind_one(dev_id, driver, force):
-    '''Bind the device given by "dev_id" to the driver "driver". If the device
-    is already bound to a different driver, it will be unbound first'''
+    pass
     dev = devices[dev_id]
-    saved_driver = None  # used to rollback any unbind in case of failure
+    saved_driver = None
 
-    # prevent disconnection of our ssh session
     if dev["Ssh_if"] and not force:
         print("Warning: routing table indicates that interface %s is active. "
               "Not modifying" % dev_id, file=sys.stderr)
         return
 
-    # unbind any existing drivers we don't want
     if has_driver(dev_id):
         if dev["Driver_str"] == driver:
             print("Notice: %s already bound to driver %s, skipping" %
@@ -380,14 +328,8 @@ def bind_one(dev_id, driver, force):
             return
         saved_driver = dev["Driver_str"]
         unbind_one(dev_id, force)
-        dev["Driver_str"] = ""  # clear driver string
+        dev["Driver_str"] = ""
 
-    # For kernels >= 3.15 driver_override can be used to specify the driver
-    # for a device rather than relying on the driver to provide a positive
-    # match of the device.  The existing process of looking up
-    # the vendor and device ID, adding them to the driver new_id,
-    # will erroneously bind other devices too which has the additional burden
-    # of unbinding those devices
     if driver in dpdk_drivers:
         filename = "/sys/bus/pci/devices/%s/driver_override" % dev_id
         if exists(filename):
@@ -404,7 +346,6 @@ def bind_one(dev_id, driver, force):
                 print("Error: bind failed for %s - Cannot write driver %s to "
                       "PCI ID: %s" % (dev_id, driver, err), file=sys.stderr)
                 return
-        # For kernels < 3.15 use new_id to add PCI id's to the driver
         else:
             filename = "/sys/bus/pci/drivers/%s/new_id" % driver
             try:
@@ -414,7 +355,6 @@ def bind_one(dev_id, driver, force):
                       % (dev_id, filename, err), file=sys.stderr)
                 return
             try:
-                # Convert Device and Vendor Id to int to write to new_id
                 f.write("%04x %04x" % (int(dev["Vendor"], 16),
                                        int(dev["Device"], 16)))
                 f.close()
@@ -423,35 +363,28 @@ def bind_one(dev_id, driver, force):
                       "driver %s: %s" % (dev_id, driver, err), file=sys.stderr)
                 return
 
-    # do the bind by writing to /sys
     filename = "/sys/bus/pci/drivers/%s/bind" % driver
     try:
         f = open(filename, "a")
     except OSError as err:
         print("Error: bind failed for %s - Cannot open %s: %s"
               % (dev_id, filename, err), file=sys.stderr)
-        if saved_driver is not None:  # restore any previous driver
+        if saved_driver is not None:
             bind_one(dev_id, saved_driver, force)
         return
     try:
         f.write(dev_id)
         f.close()
     except OSError as err:
-        # for some reason, closing dev_id after adding a new PCI ID to new_id
-        # results in IOError. however, if the device was successfully bound,
-        # we don't care for any errors and can safely ignore IOError
         tmp = get_pci_device_details(dev_id, True)
         if "Driver_str" in tmp and tmp["Driver_str"] == driver:
             return
         print("Error: bind failed for %s - Cannot bind to driver %s: %s"
               % (dev_id, driver, err), file=sys.stderr)
-        if saved_driver is not None:  # restore any previous driver
+        if saved_driver is not None:
             bind_one(dev_id, saved_driver, force)
         return
 
-    # For kernels > 3.15 driver_override is used to bind a device to a driver.
-    # Before unbinding it, overwrite driver_override with empty string so that
-    # the device can be bound to any other driver
     filename = "/sys/bus/pci/devices/%s/driver_override" % dev_id
     if exists(filename):
         try:
@@ -468,7 +401,7 @@ def bind_one(dev_id, driver, force):
 
 
 def unbind_all(dev_list, force=False):
-    """Unbind method, takes a list of device locations"""
+    pass
 
     if dev_list[0] == "dpdk":
         for d in devices.keys():
@@ -488,12 +421,12 @@ def unbind_all(dev_list, force=False):
 
 
 def has_iommu():
-    """Check if IOMMU is enabled on system"""
+    pass
     return len(os.listdir("/sys/class/iommu")) > 0
 
 
 def check_noiommu_mode():
-    """Check and enable the noiommu mode for VFIO drivers"""
+    pass
     global noiommu_flag
     filename = "/sys/module/vfio/parameters/enable_unsafe_noiommu_mode"
 
@@ -517,23 +450,16 @@ def check_noiommu_mode():
 
 
 def bind_all(dev_list, driver, force=False):
-    """Bind method, takes a list of device locations"""
+    pass
     global devices
 
-    # a common user error is to forget to specify the driver the devices need to
-    # be bound to. check if the driver is a valid device, and if it is, show
-    # a meaningful error.
     try:
         dev_id_from_dev_name(driver)
-        # if we've made it this far, this means that the "driver" was a valid
-        # device string, so it's probably not a valid driver name.
         sys.exit("Error: Driver '%s' does not look like a valid driver. "
                  "Did you forget to specify the driver to bind devices to?" % driver)
     except ValueError:
-        # driver generated error - it's not a valid device ID, so all is well
         pass
 
-    # check if we're attempting to bind to a driver that isn't loaded
     if not module_is_loaded(driver.replace('-', '_')):
         sys.exit("Error: Driver '%s' is not loaded." % driver)
 
@@ -542,52 +468,35 @@ def bind_all(dev_list, driver, force=False):
     except ValueError as ex:
         sys.exit(ex)
 
-    # check for IOMMU support
     if driver == "vfio-pci" and not has_iommu():
         check_noiommu_mode()
 
     for d in dev_list:
         bind_one(d, driver, force)
-        # if we're binding to vfio-pci, set the IOMMU user/group ownership if one was specified
         if driver == "vfio-pci" and (vfio_uid != -1 or vfio_gid != -1):
-            # find IOMMU group for a particular PCI device
             iommu_grp_base_path = os.path.join("/sys/bus/pci/devices", d, "iommu_group")
-            # extract the IOMMU group number
             iommu_grp = os.path.basename(os.readlink(iommu_grp_base_path))
-            # find VFIO device correspondiong to this IOMMU group
             dev_path = os.path.join("/dev/vfio", iommu_grp)
-            # set ownership
             try:
                 os.chown(dev_path, vfio_uid, vfio_gid)
             except OSError as err:
                 sys.exit(f"Error: failed to set IOMMU group ownership for {d}: {err}")
 
-    # For kernels < 3.15 when binding devices to a generic driver
-    # (i.e. one that doesn't have a PCI ID table) using new_id, some devices
-    # that are not bound to any other driver could be bound even if no one has
-    # asked them to. hence, we check the list of drivers again, and see if
-    # some of the previously-unbound devices were erroneously bound.
     if not exists("/sys/bus/pci/devices/%s/driver_override" % d):
         for d in devices.keys():
-            # skip devices that were already bound or that we know should be bound
             if "Driver_str" in devices[d] or d in dev_list:
                 continue
 
-            # update information about this device
             devices[d] = dict(devices[d].items()
                               + get_pci_device_details(d, True).items())
 
-            # check if updated information indicates that the device was bound
             if "Driver_str" in devices[d]:
                 unbind_one(d, force)
 
 
 def display_devices(title, dev_list, extra_params=None):
-    '''Displays to the user the details of a list of devices given in
-    "dev_list". The "extra_params" parameter, if given, should contain a string
-     with %()s fields in it for replacement by the named fields in each
-     device's dictionary.'''
-    strings = []  # this holds the strings to print. We sort before printing
+    pass
+    strings = []
     print("\n%s" % title)
     print("=" * len(title))
     if not dev_list:
@@ -601,9 +510,8 @@ def display_devices(title, dev_list, extra_params=None):
                                                   extra_params % dev))
             else:
                 strings.append("%s '%s'" % (dev["Slot"], dev["Device_str"]))
-    # sort before printing, so that the entries appear in PCI order
     strings.sort()
-    print("\n".join(strings))  # print one per line
+    print("\n".join(strings))
 
 
 def show_device_status(devices_type, device_name, if_field=False):
@@ -612,9 +520,8 @@ def show_device_status(devices_type, device_name, if_field=False):
     dpdk_drv = []
     no_drv = []
 
-    print_numa = True  # by default, assume we can print NUMA information
+    print_numa = True
 
-    # split our list of network devices into the three categories above
     for d in devices.keys():
         if device_type_match(devices[d], devices_type):
             print_numa &= "NUMANode" in devices[d]
@@ -628,7 +535,6 @@ def show_device_status(devices_type, device_name, if_field=False):
 
     n_devs = len(dpdk_drv) + len(kernel_drv) + len(no_drv)
 
-    # don't bother displaying anything if there are no devices
     if n_devs == 0:
         msg = "No '%s' devices detected" % device_name
         print("")
@@ -636,7 +542,6 @@ def show_device_status(devices_type, device_name, if_field=False):
         print("".join('=' * len(msg)))
         return
 
-    # print each category separately, so we can clearly see what's used by DPDK
     if dpdk_drv:
         extra_param = "drv=%(Driver_str)s unused=%(Module_str)s"
         if print_numa:
@@ -660,9 +565,7 @@ def show_device_status(devices_type, device_name, if_field=False):
 
 
 def show_status():
-    '''Function called when the script is passed the "--status" option.
-    Displays to the user what devices are bound to the igb_uio driver, the
-    kernel driver or to no driver'''
+    pass
 
     if status_dev in ["net", "all"]:
         show_device_status(network_devices, "Network", if_field=True)
@@ -696,9 +599,7 @@ def show_status():
 
 
 def pci_glob(arg):
-    '''Returns a list containing either:
-    * List of PCI B:D:F matching arg, using shell wildcards e.g. 80:04.*
-    * Only the passed arg if matching list is empty'''
+    pass
     sysfs_path = "/sys/bus/pci/devices"
     for _glob in [arg, '0000:' + arg]:
         paths = [basename(path) for path in glob(path_join(sysfs_path, _glob))]
@@ -708,8 +609,7 @@ def pci_glob(arg):
 
 
 def parse_args():
-    '''Parses the command-line arguments given by the user and takes the
-    appropriate action for each'''
+    pass
     global b_flag
     global status_flag
     global status_dev
@@ -829,7 +729,6 @@ For devices bound to Linux kernel drivers, they may be referred to by interface 
         parser.print_usage()
         sys.exit(1)
 
-    # resolve any PCI globs in the args
     new_args = []
     for arg in args:
         new_args.extend(pci_glob(arg))
@@ -837,7 +736,7 @@ For devices bound to Linux kernel drivers, they may be referred to by interface 
 
 
 def do_arg_actions():
-    '''do the actual action requested by the user'''
+    pass
     global b_flag
     global status_flag
     global force_flag
@@ -850,7 +749,6 @@ def do_arg_actions():
     if status_flag:
         if b_flag is not None:
             clear_data()
-            # refresh if we have changed anything
             get_device_details(network_devices)
             get_device_details(baseband_devices)
             get_device_details(crypto_devices)
@@ -865,8 +763,7 @@ def do_arg_actions():
 
 
 def main():
-    '''program main function'''
-    # check if lspci is installed, suppress any output
+    pass
     with open(os.devnull, 'w') as devnull:
         ret = subprocess.call(['which', 'lspci'],
                               stdout=devnull, stderr=devnull)

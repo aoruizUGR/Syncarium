@@ -22,9 +22,6 @@ class LocalManager:
 
         self.loaded_clients = {}
 
-    # ------------------------------------------------------------------
-    # Helpers internos
-    # ------------------------------------------------------------------
 
     def _resolve_config_path(self, file_cfg: str, base_dir: Path) -> Path:
         path = Path(file_cfg)
@@ -38,9 +35,6 @@ class LocalManager:
         result = subprocess.run(["ip", "netns", "list"], capture_output=True, text=True, check=True)
         return [line.split()[0] for line in result.stdout.strip().splitlines() if line]
 
-    # ------------------------------------------------------------------
-    # Namespaces
-    # ------------------------------------------------------------------
 
     def load_namespaces(self, file_cfg: Optional[str] = None) -> tuple[bool, Optional[str]]:
         if not file_cfg:
@@ -101,9 +95,6 @@ class LocalManager:
         except subprocess.CalledProcessError as e:
             return False, str(e)
 
-    # ------------------------------------------------------------------
-    # PTP clients
-    # ------------------------------------------------------------------
 
     def load_clients(self, file_cfg: Optional[str] = None) -> bool:
         if not file_cfg:
@@ -191,16 +182,20 @@ class LocalManager:
         lines = result.stdout.strip().splitlines()
 
         if not lines:
+            self.loaded_clients = {}
             return True
 
         try:
             for line in lines:
                 subprocess.run(["kill", "-9", line.split()[0]], check=True)
 
+            # Solo se limpian los logs de los clientes que estaban cargados,
+            # para no borrar logs de otros clientes que puedan seguir activos.
             if self.log_dir.exists():
-                for archivo in self.log_dir.iterdir():
-                    if archivo.is_file():
-                        archivo.unlink()
+                for client_name in list(self.loaded_clients.keys()):
+                    log_path = self.log_dir / f"ptp-{client_name}.log"
+                    if log_path.is_file():
+                        log_path.unlink()
 
             self.loaded_clients = {}
             return True

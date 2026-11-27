@@ -1,6 +1,7 @@
 import os
 import time
 import subprocess
+import threading
 import yaml
 import sys
 
@@ -14,14 +15,15 @@ import syncarium.utils.config_hugepages as hugepages_module
 class TrafficGenerator:
 
     def __init__(self) -> None:
-        self.load_dir = global_paths.TRAFFIC_PROFILE_DIR
+        self.traffic_profile = global_paths.TRAFFIC_PROFILE_DIR
         self.utils_dir = global_paths.UTILS_DIR
         self.dpdk_profile_dir = global_paths.DPDK_PROFILE_DIR
         self.scripts_dir = global_paths.SCRIPTS_DIR
         self.trex_pid = None
         self.stl_env = None
         self.stl_process = None
-        self.stl_state = None
+        self.stl_output_thread: Optional[threading.Thread] = None
+        self.stl_state = "Idle"
         self.stl_filename = None
         self.stl_args = None
         self.stl_duration = None
@@ -29,13 +31,9 @@ class TrafficGenerator:
         self.traffic_gen_name = None
         self.traffic_gen_dir = global_paths.TGEN_DIR
         self.traffic_gen_server_dir = None
-        self.traffic_gen_client_dir = None
         self.stl_client = None
         self.stl_connected = False
 
-    # ------------------------------------------------------------------
-    # Helpers internos
-    # ------------------------------------------------------------------
     @staticmethod
     def _read_yaml(filepath) -> Optional[Dict[str, Any]]:
         with open(filepath, 'r') as f:
@@ -56,16 +54,14 @@ class TrafficGenerator:
             return "Unknown"
 
     def _ensure_generator_selected(self) -> bool:
-        """Garantiza que hay un generador seleccionado; si no, elige el primero."""
+        pass
         if self.traffic_gen_server_dir is not None:
             return True
         try:
             generators = [f.name for f in global_paths.TGEN_DIR.iterdir() if f.is_dir()]
         except Exception:
-            print("Failed to initialize traffic generator")
             return False
         if not generators:
-            print("No traffic generators found")
             return False
         return self.select_traffic_gen(generators[0])
 
@@ -78,10 +74,8 @@ class TrafficGenerator:
 
         self.traffic_gen_name = selected_name
         self.traffic_gen_server_dir = self.traffic_gen_dir / self.traffic_gen_name / "server"
-        self.traffic_gen_client_dir = self.traffic_gen_dir / self.traffic_gen_name / "client"
 
         if not self.traffic_gen_server_dir.exists():
-            print(f"Server directory does not exist: {self.traffic_gen_server_dir}")
             return False
 
         self.stl_env = os.environ.copy()
@@ -91,6 +85,12 @@ class TrafficGenerator:
         for p in [str(trex_interactive), str(trex_external_libs)]:
             if p not in sys.path:
                 sys.path.insert(0, p)
+
+        pythonpath_entries = [e for e in self.stl_env.get("PYTHONPATH", "").split(os.pathsep) if e]
+        for p in [str(trex_interactive), str(trex_external_libs)]:
+            if p not in pythonpath_entries:
+                pythonpath_entries.insert(0, p)
+        self.stl_env["PYTHONPATH"] = os.pathsep.join(pythonpath_entries)
 
         st.session_state["selected_generator"] = selected_name
 
@@ -108,27 +108,23 @@ class TrafficGenerator:
         try:
             config = self._read_yaml(filepath_cfg)
         except Exception as e:
-            print(f"Error reading config file {filepath_cfg}: {e}")
             return False
 
         dpdk_driver = config.get("dpdk_driver")
         n_ports = config.get("n_ports")
 
         if not dpdk_driver or not isinstance(n_ports, int):
-            print(f"Invalid configuration in {filepath_cfg}: dpdk_driver or n_ports missing/invalid")
             return False
 
         ports = [config.get(f"pci_bus_port{i}") for i in range(n_ports)]
         ports = [p for p in ports if p is not None and str(p).strip() != ""]
 
         if not ports:
-            print(f"No valid ports found in {filepath_cfg}")
             return False
 
         try:
             subprocess.run(["sudo", "-S", "modprobe", dpdk_driver], check=True, capture_output=True, text=True)
         except subprocess.CalledProcessError as e:
-            print(f"Error running modprobe {dpdk_driver}: {e.stderr.strip()}")
             return False
 
         nic_bind_script = (self.utils_dir / "dpdk_devbind.py").resolve()
@@ -136,14 +132,12 @@ class TrafficGenerator:
         try:
             subprocess.run(cmd, check=True, capture_output=True, text=True)
         except subprocess.CalledProcessError as e:
-            print(f"Error running dpdk_devbind.py: {e.stderr.strip()}")
             return False
 
         return True
 
-    def start_trex_server(self, sleep_seconds: int = 15, file_cfg: Optional[str] = None) -> bool:
+    def start_trex_server(self, sleep_seconds: int = 40, file_cfg: Optional[str] = None) -> bool:
         if not self._ensure_generator_selected():
-            print("Traffic generator server directory not initialized")
             return False
 
         trex_pids = self._find_trex_processes()
@@ -161,10 +155,8 @@ class TrafficGenerator:
         try:
             result = hugepages_module.configure_hugepages()
             if not result:
-                print("Error running config_hugepages.py")
                 return False
         except Exception as e:
-            print(f"Error running config_hugepages.py: {e}")
             return False
 
         command = [str(self.traffic_gen_server_dir / "t-rex-64"), "-i", "--software", "--no-scapy-server", "--cfg", str(filepath_cfg.resolve())]
@@ -179,31 +171,41 @@ class TrafficGenerator:
             )
             self.trex_pid = process.pid
         except Exception as e:
-            print(f"Error starting TRex server: {e}")
             return False
+        
+        return True
 
-        time.sleep(sleep_seconds)
+    def connect_stl_client(self) -> bool:
+        pass
+        if self.stl_connected and self.stl_client is not None:
+            return True
 
         try:
-            from trex.stl.api import STLClient  # type: ignore
+            from trex.stl.api import STLClient # type: ignore
             self.stl_client = STLClient()
             self.stl_client.connect()
             self.stl_connected = True
-            print("STL client connected successfully")
+            return True
         except Exception as e:
-            print(f"Error establishing STL client connection: {e}")
+            self.stl_client = None
             self.stl_connected = False
+            return False
 
+    def disconnect_stl_client(self) -> bool:
+        pass
+        if not self.stl_connected or self.stl_client is None:
+            return True
+
+        try:
+            self.stl_client.disconnect()
+        finally:
+            self.stl_client = None
+            self.stl_connected = False
         return True
 
     def stop_trex_server(self) -> bool:
         if self.stl_connected and self.stl_client:
-            try:
-                self.stl_client.disconnect()
-                self.stl_connected = False
-                print("STL client disconnected successfully")
-            except Exception as e:
-                print(f"Error disconnecting STL client: {e}")
+            self.disconnect_stl_client()
 
         if self.trex_pid is not None:
             try:
@@ -249,38 +251,38 @@ class TrafficGenerator:
     def get_active_dpdk_drivers(self) -> List[Dict[str, str]]:
         active_devices = []
 
-        try:
-            result = subprocess.run(
-                ["python3", str(self.utils_dir / "dpdk_devbind.py"), "-s"],
-                capture_output=True,
-                text=True,
-                check=True
-            )
-            dpdk_drivers = {"igb_uio", "vfio-pci", "uio_pci_generic"}
+        result = subprocess.run(
+            ["python3", str(self.utils_dir / "dpdk_devbind.py"), "-s"],
+            capture_output=True,
+            text=True,
+            check=True
+        )
+        dpdk_drivers = {"igb_uio", "vfio-pci", "uio_pci_generic"}
 
-            for line in result.stdout.splitlines():
-                if not (line.strip() and line[0].isdigit() and ":" in line[:5]):
-                    continue
-                parts = line.split()
-                if len(parts) < 4:
-                    continue
-                driver = next((part.split("=", 1)[1] for part in parts if part.startswith("drv=")), "None")
-                if driver in dpdk_drivers:
-                    active_devices.append({
-                        "slot": parts[0],
-                        "device": parts[1].strip("'"),
-                        "driver": driver
-                    })
-        except Exception as e:
-            print(f"Error parsing dpdk_devbind output: {e}")
+        for line in result.stdout.splitlines():
+            if not (line.strip() and line[0].isdigit() and ":" in line[:5]):
+                continue
+            parts = line.split()
+            if len(parts) < 4:
+                continue
+            driver = next((part.split("=", 1)[1] for part in parts if part.startswith("drv=")), "None")
+            if driver in dpdk_drivers:
+                active_devices.append({
+                    "slot": parts[0],
+                    "device": parts[1].strip("'"),
+                    "driver": driver
+                })
 
         return active_devices
 
     def get_trex_stats(self) -> Optional[Dict[str, Any]]:
-        # Verificar si el cliente está conectado antes de intentar obtener estadísticas
+        server_status = self.get_server_status()
+        if not server_status.get("pid"):
+            error_msg = "TRex server is not running. Please start the TRex server first."
+            return {"error": error_msg}
+
         if not self.stl_connected or self.stl_client is None:
-            error_msg = "TRex server is not connected. Please start the TRex server first."
-            print(error_msg)
+            error_msg = "STL client is not connected. Please connect the STL client first."
             return {"error": error_msg}
 
         try:
@@ -291,77 +293,136 @@ class TrafficGenerator:
             }
         except Exception as e:
             error_msg = f"Error comunicando con TRex: {e}"
-            print(error_msg)
             return {"error": error_msg}
 
     def clear_trex_stats(self) -> bool:
+        if not self.stl_connected or self.stl_client is None:
+            return False
+
         try:
             self.stl_client.clear_stats()
             return True
         except Exception as e:
             error_msg = f"Error clearing TRex stats: {e}"
-            print(error_msg)
             return False
 
-    def start_stl_program(
-        self,
-        file_cfg: Optional[Path] = None,
-        stl_duration: Optional[int] = None,
-        stl_output: Optional[str] = None
-    ) -> bool:
+    def start_stl_program(self, file_cfg: Optional[Path] = None) -> bool:
+
         if not self._ensure_generator_selected():
-            print("Traffic generator client directory not initialized")
             return False
 
         if self.stl_process and self.stl_process.poll() is None:
             return False
 
         if file_cfg:
-            filepath_cfg = file_cfg
+            filepath_cfg = Path(file_cfg)
         else:
-            files = [str(f.relative_to(self.load_dir)) for f in self.load_dir.rglob("*.yaml") if f.is_file()]
+            files = [f for f in self.traffic_profile.rglob("*.yaml") if f.is_file()]
             if not files:
                 return False
-            filepath_cfg = self.load_dir / files[0]
+            filepath_cfg = files[0]
 
-        stl = self._read_yaml(filepath_cfg)
+        try:
+            stl = self._read_yaml(filepath_cfg)
+        except Exception as e:
+            return False
 
-        self.stl_filename = stl.get("traffic_gen_stl_program")
+        stl_filename = stl.get("stl_profile") if stl else None
+        if not stl_filename:
+            return False
 
-        stl_args = stl.get("traffic_gen_stl_args", {})
-        if stl_duration and stl_output:
-            self.stl_duration = stl_duration
-            self.stl_args = [str(stl_duration)] + [str(v) for v in stl_args.values()] + [str(stl_output)]
-        else:
-            self.stl_duration = stl_args.get("duration")
-            self.stl_args = [str(v) for v in stl_args.values()]
-
-        stl_filepath = self.traffic_gen_client_dir / self.stl_filename
+        stl_filepath = global_paths.STL_PROFILE_DIR / stl_filename
         if not stl_filepath.exists():
             return False
 
-        self.stl_start_time = time.time()
-        cmd = ["python", str(stl_filepath)] + self.stl_args
+        stl_args = stl.get("stl_profile_args") or {}
+        self.stl_duration = stl_args.get("duration")
+        self.stl_args = [str(v) for v in stl_args.values()]
 
-        self.stl_process = subprocess.Popen(
-            cmd,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            stdin=subprocess.DEVNULL,
-            env=self.stl_env,
-            start_new_session=True
+        cmd = ["python3", str(stl_filepath)] + self.stl_args
+
+        # Reenviamos la salida en vivo a la terminal
+        try:
+            self.stl_process = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL,
+                env=self.stl_env,
+                text=True,
+                bufsize=1
+            )
+        except Exception as e:
+            return False
+
+        self.stl_output_thread = threading.Thread(
+            target=self._stream_stl_output,
+            args=(self.stl_process,),
+            daemon=True
         )
+        self.stl_output_thread.start()
 
+        self.stl_filename = stl_filename
         self.stl_state = "Launched"
+        self.stl_start_time = time.strftime("%Y-%m-%d %H:%M:%S")
         return True
 
+    def _stream_stl_output(self, process: subprocess.Popen) -> None:
+        """Reenvía la salida del proceso STL a la terminal."""
+        try:
+            for line in iter(process.stdout.readline, ""):
+                if not line:
+                    break
+                sys.stdout.write(f"[STL] {line}")
+                sys.stdout.flush()
+        except (ValueError, OSError):
+            pass
+        finally:
+            try:
+                process.stdout.close()
+            except Exception:
+                pass
+
+    def get_stl_status(self) -> Dict[str, Any]:
+        if self.stl_process is not None:
+            pid = self.stl_process.pid
+            exit_code = self.stl_process.poll()
+            if exit_code is None:
+                status = "Running"
+            else:
+                status = "Finished" if exit_code == 0 else f"Error (exit {exit_code})"
+                # Si el proceso terminó por sí mismo, actualizamos el estado
+                # para que una llamada posterior a stop_stl_program no intente
+                # detener un proceso ya finalizado.
+                if self.stl_state == "Launched":
+                    self.stl_state = "Finished"
+            result = {
+                "PID": pid,
+                "Script": self.stl_filename or "Unknown",
+                "Status": status,
+                "Start Time": self.stl_start_time or "Unknown",
+            }
+            return result
+
+        return {"PID": None, "Script": "None", "Status": "Stopped", "Start Time": "None"}
+
     def stop_stl_program(self, preconfirmation: bool = False) -> bool:
+        if self.stl_process is not None and self.stl_process.poll() is not None:
+            self.stl_state = "Finished"
+            return True
+
         if self.stl_state != "Launched":
             return True
 
         try:
             if self.stl_process:
                 self.stl_process.terminate()
+                # Esperamos a que termine; si no, forzamos la parada.
+                try:
+                    self.stl_process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    self.stl_process.kill()
+                    self.stl_process.wait(timeout=5)
             self.stl_state = "Forced Stop"
             return True
         except Exception:
