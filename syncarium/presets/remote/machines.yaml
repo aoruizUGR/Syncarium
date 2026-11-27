@@ -1,0 +1,6 @@
+machines:
+  node1:
+    host: 192.168.1.10
+    user: root
+    port: 22
+    key_path: ~/.ssh/id_rsa

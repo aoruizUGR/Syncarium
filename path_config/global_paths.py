@@ -15,7 +15,7 @@ OUTPUT_DIR: Path = ROOT_DIR / "output"
 
 LOG_DIR: Path = ROOT_DIR / "logs"
 
-LINUXPTP_DIR: Path = ROOT_DIR.parent / "linuxptp_versions" / "linuxptp-3.1.1" #  <-------- Config LinuxPTP personal path
+LINUXPTP_DIR: Path = ROOT_DIR.parent / "linuxptp_versions" / "linuxptp-3.1.1"
 
 TGEN_DIR: Path = ROOT_DIR.parent / "traffic_generators"
 
@@ -25,9 +25,13 @@ NAMESPACES_PROFILE_DIR: Path = PRESET_DIR / "namespaces"
 
 PTP_CLIENTS_PROFILE_DIR: Path = PRESET_DIR / "ptp"
 
+REMOTE_PROFILE_DIR: Path = PRESET_DIR / "remote"
+
 LINUXPTP_PROFILE_DIR: Path = PTP_CLIENTS_PROFILE_DIR / "linuxptp"
 
-TRAFFIC_PROFILE_DIR: Path = PRESET_DIR / "traffic"
+TRAFFIC_PROFILE_DIR: Path = PRESET_DIR / "traffic_profile"
+
+STL_PROFILE_DIR: Path = PRESET_DIR / "stl_profile"
 
 DATASOURCES_DIR: Path = PRESET_DIR / "datasources"
 
