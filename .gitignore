@@ -1,6 +1,4 @@
 # Git setup
-.gitignore
-.gitconfig
 .python-version
 
 # Virtual environments
@@ -14,14 +12,15 @@ __pycache__/
 
 # Environment configuration files
 *.env
-*.ini
-*.cfg
-*.toml
 
-# Log and output files
+# Runtime directories (generated)
 logs/
-
-# Optional
-scripts/
 output/
-data_lab/
+
+
+
+# Helper scripts (hardware-specific)
+scripts/
+
+# macOS
+.DS_Store

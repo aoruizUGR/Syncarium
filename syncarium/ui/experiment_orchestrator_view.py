@@ -75,10 +75,13 @@ def render_exp_orchestra(objs: dict) -> None:
             if st.button("➕ Add to Queue", key="add_exp_btn"):
                 preset_path = global_paths.EXPERIMENTS_DIR / selected_preset
                 try:
-                    eo.queue.append(Experiment(file_cfg=preset_path))
-                    st.success(f"Experiment '{selected_preset}' added to queue")
+                    ok, msg = eo.queue_experiment(file_cfg=str(preset_path))
+                    if ok:
+                        st.success(f"Experiment '{selected_preset}' added to queue")
+                    else:
+                        st.error(msg or "Failed to add experiment to queue.")
                 except Exception as e:
-                    st.error(f"Error loading experiment: {e}")
+                    st.error(f"Error adding experiment: {e}")
                 st.rerun()
         else:
             st.warning(f"No experiment presets found in {global_paths.EXPERIMENTS_DIR}")
@@ -95,9 +98,11 @@ def render_exp_orchestra(objs: dict) -> None:
             )
             if st.button("🗑️ Remove Selected Experiment", key="remove_exp_btn"):
                 idx = int(selected.split(".")[0]) - 1
-                removed = eo.queue[idx]
-                eo.queue.remove(removed)
-                st.success(f"Experiment '{removed.fn_hashid}' removed from queue")
+                if 0 <= idx < len(eo.queue):
+                    removed = eo.queue.pop(idx)
+                    st.success(f"Experiment '{removed.fn_hashid}' removed from queue")
+                else:
+                    st.error(f"Invalid index: {idx}")
                 st.rerun()
         else:
             st.info("Queue is empty, nothing to remove")

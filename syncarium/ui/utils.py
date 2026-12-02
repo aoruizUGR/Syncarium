@@ -4,7 +4,6 @@ from typing import Dict, Any, List
 
 
 def show_success_refresh(message: str, seconds: int = 3) -> None:
-    pass
     st.toast(f"{message} Refreshing in {seconds}s...", icon="✅")
     time.sleep(seconds)
     st.rerun()

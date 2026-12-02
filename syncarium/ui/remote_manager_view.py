@@ -90,14 +90,15 @@ def render_remote_manager(objs: Dict[str, Any]) -> None:
 
         def start_ptp_from_config(file_cfg: str) -> None:
             with st.spinner("Loading and starting PTP..."):
-                if rm.load_clients(file_cfg=file_cfg):
+                ok, msg = rm.load_clients(file_cfg=file_cfg)
+                if ok:
                     processes = rm.start_ptp(stop_existing=True)
                     if processes:
                         show_success_refresh("PTP processes launched successfully!", 3)
                     else:
                         st.error("Configuration loaded but no processes were launched.")
                 else:
-                    st.error("Failed to load configuration. Check that every client references a loaded machine.")
+                    st.error(msg or "Failed to load configuration. Check that every client references a loaded machine.")
 
         with col_ptp1:
             render_preset_section(
@@ -132,7 +133,10 @@ def render_remote_manager(objs: Dict[str, Any]) -> None:
             selected_client = st.selectbox("Select Client to View Logs", options=list(rm.loaded_clients.keys()))
             if st.button("📄 Show PTP Logs"):
                 log_content = rm.show_logs(selected_client)
-                st.info(f"Showing last 100 lines of {selected_client}")
-                st.code(log_content, language="log")
+                if log_content.startswith("Error:"):
+                    st.error(log_content)
+                else:
+                    st.info(f"Showing last 100 lines of {selected_client}")
+                    st.code(log_content, language="log")
         else:
             st.warning("No clients loaded to view logs.")

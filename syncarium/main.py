@@ -41,7 +41,7 @@ def main() -> None:
 
     st.sidebar.markdown("---")
     if st.sidebar.button("🛑 Emergency Shutdown"):
-        dataex = objs.get("dataex")
+        dataex = objs.get("data_extractor")
         if dataex is not None and hasattr(dataex, "stop_extraction"):
             dataex.stop_extraction()
         st.error("Cleanup initiated.")

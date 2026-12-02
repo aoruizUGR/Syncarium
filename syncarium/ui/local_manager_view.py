@@ -75,7 +75,6 @@ def get_active_namespaces_table() -> List[Dict[str, str]]:
 
 
 def render_preset_section(profile_dir: Path, label: str, button_label: str, action) -> None:
-    pass
     st.markdown("**Presets**")
     presets = [f.name for f in Path(profile_dir).glob("*.yaml")]
     if not presets:
@@ -102,7 +101,6 @@ def render_preset_section(profile_dir: Path, label: str, button_label: str, acti
 
 
 def render_upload_section(label: str, button_label: str, key: str, action) -> None:
-    pass
     st.markdown("**Custom Upload**")
     uploaded_file = st.file_uploader(label, type=["yaml"], key=key)
     if not uploaded_file:
@@ -163,11 +161,13 @@ def render_local_manager(objs: Dict[str, Any]) -> None:
 
         st.markdown("### Namespace Cleanup")
         if st.button("Stop all Namespaces", type="primary", use_container_width=True):
-            success, error_msg = lm.stop_namespaces()
+            with st.spinner("Stopping namespaces and killing processes..."):
+                success, detail_msg = lm.stop_namespaces()
             if success:
-                show_success_refresh("Namespaces deleted!")
+                show_success_refresh(detail_msg)
             else:
-                st.error(error_msg)
+                st.error(f"Namespace cleanup failed: {detail_msg}")
+                st.code(detail_msg, language="text")
 
     with tab2:
         st.subheader("PTP Client Status")
@@ -192,14 +192,15 @@ def render_local_manager(objs: Dict[str, Any]) -> None:
 
         def start_ptp_from_config(file_cfg: str) -> None:
             with st.spinner("Loading and starting PTP..."):
-                if lm.load_clients(file_cfg=file_cfg):
+                ok, msg = lm.load_clients(file_cfg=file_cfg)
+                if ok:
                     processes = lm.start_ptp(stop_existing=True)
                     if processes:
                         show_success_refresh("PTP processes launched successfully!", 3)
                     else:
                         st.error("Configuration loaded but no processes were launched.")
                 else:
-                    st.error("Failed to load configuration.")
+                    st.error(msg or "Failed to load configuration.")
 
         with col_ptp1:
             render_preset_section(
@@ -215,10 +216,11 @@ def render_local_manager(objs: Dict[str, Any]) -> None:
 
         st.markdown("### PTP Clients Cleanup")
         if st.button("Stop all PTP", type="primary", use_container_width=True):
-            if lm.stop_ptp():
+            ok, msg = lm.stop_ptp()
+            if ok:
                 show_success_refresh("All PTP processes stopped and logs cleared!")
             else:
-                st.error("Error occurred while stopping PTP.")
+                st.error(msg or "Error occurred while stopping PTP.")
 
         st.markdown("### Tools")
         if lm.loaded_clients:
@@ -234,7 +236,10 @@ def render_local_manager(objs: Dict[str, Any]) -> None:
             selected_client = st.selectbox("Select Client to View Logs", options=list(lm.loaded_clients.keys()))
             if st.button("📄 Show PTP Logs"):
                 log_content = lm.show_logs(selected_client)
-                st.info(f"Showing last 100 lines of {selected_client}")
-                st.code(log_content, language="log")
+                if log_content.startswith("Error:"):
+                    st.error(log_content)
+                else:
+                    st.info(f"Showing last 100 lines of {selected_client}")
+                    st.code(log_content, language="log")
         else:
             st.warning("No clients loaded to view logs.")

@@ -9,11 +9,12 @@ from syncarium.ui.utils import show_success_refresh
 
 
 def handle_process_action(action_func, success_message: str, error_message: str, *args, **kwargs) -> bool:
-    if action_func(*args, **kwargs):
+    ok, msg = action_func(*args, **kwargs)
+    if ok:
         show_success_refresh(success_message)
         return True
     else:
-        st.error(error_message)
+        st.error(msg or error_message)
         return False
 
 
@@ -40,7 +41,6 @@ def display_all_ports(port_attrs: Dict[str, Any]) -> None:
 
 
 def _stat_row(stat: Dict[str, Any]) -> Dict[str, Any]:
-    pass
     return {
         "Packets TX": stat.get("opackets", 0),
         "Packets RX": stat.get("ipackets", 0),
@@ -147,11 +147,14 @@ def render_stl_controls(objs: Dict[str, Any]) -> None:
         st.error(f"Error reading profile: {str(e)}")
 
     if st.button("▶️ Start STL Program", use_container_width=True):
+        if not profile_path.exists():
+            st.error(f"Profile no longer exists: {profile_path}")
+            return
         handle_process_action(
             tg.start_stl_program,
             "STL program started successfully!",
             "Failed to start STL program.",
-            file_cfg=profile_path
+            file_cfg=str(profile_path)
         )
 
 

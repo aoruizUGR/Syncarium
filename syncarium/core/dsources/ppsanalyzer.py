@@ -2,6 +2,7 @@ import time
 import queue
 import threading
 import serial
+import re
 
 from datetime import datetime, timedelta
 from functools import reduce
@@ -10,7 +11,13 @@ from .datasource import DataSource
 
 
 class PPSAnalyzerDataSource(DataSource):
+    """DataSource for TimeStick TSU-6700 via serial UART.
+
+    Reads nanosecond timestamps from up to 9 PPS inputs and emits
+    them as metrics (PPS_0, PPS_1, ..., PPS_8).
+    """
     NUM_TSU = 9
+
     REG = {
         "ENABLE": 0x00,
         "POLARITY": 0x08,
@@ -25,12 +32,28 @@ class PPSAnalyzerDataSource(DataSource):
 
     def __init__(self, name: str, queue: queue.Queue, event: threading.Event, serial_port: str = "/dev/ttyUSB1", pps_inputs: list[int] | None = None, cable_delays: list[int] | None = None) -> None:
         super().__init__(name, queue, event)
+
+        if not isinstance(serial_port, str) or not re.match(r"^/dev/tty(S|AMA)", serial_port):
+            raise ValueError(f"Invalid serial port: {serial_port}")
+
         self.port = serial_port
         self.uart = None
         self.pps_inputs = pps_inputs if pps_inputs is not None else list(range(self.NUM_TSU))
         self.cable_delays = cable_delays if cable_delays is not None else [0] * self.NUM_TSU
+
+        for idx in self.pps_inputs:
+            if not isinstance(idx, int) or idx < 0 or idx >= self.NUM_TSU:
+                raise ValueError(
+                    f"PPS input index must be in [0, {self.NUM_TSU}), got {idx}"
+                )
+
         if len(self.pps_inputs) != len(self.cable_delays):
-            raise ValueError("❌ 'pps_inputs' and 'cable_delays' must have the same length.")
+            raise ValueError("'pps_inputs' and 'cable_delays' must have the same length.")
+
+        for idx, delay in enumerate(self.cable_delays):
+            if not isinstance(delay, int) or delay < 0:
+                raise ValueError(f"Cable delay [{idx}] must be a non-negative int, got {delay}")
+
         self.tsu_state = [False] * self.NUM_TSU
         self.base_addrs = [0x10000000 * (i + 1) for i in range(self.NUM_TSU)]
 
